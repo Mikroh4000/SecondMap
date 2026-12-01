@@ -110,20 +110,24 @@ function renderTodoList() {
 }
 
 // ─── calendar ───
-// Entries per 'YYYY-MM-DD': events on every day they span, todos on their due day.
-function calendarEntries() {
+// Entries per 'YYYY-MM-DD' inside [fromDay, toDay]: events on every day they span (recurring ones once per
+// occurrence), todos on their due day.
+function calendarEntries(fromDay, toDay) {
   const map = new Map();
   const push = (day, item) => { if (!map.has(day)) map.set(day, []); map.get(day).push(item); };
   for (const it of P.items) {
     if (it.kind === 'event') {
-      const s = parseLocal(it.start);
-      if (!s) continue;
-      const e = parseLocal(it.end) || s;
-      const last = ymd(e < s ? s : e);
-      for (let d = new Date(s.getFullYear(), s.getMonth(), s.getDate()), n = 0; ymd(d) <= last && n < 400; d = addDays(d, 1), n++) push(ymd(d), it);
+      if (!parseLocal(it.start)) continue;
+      const span = eventSpanDays(it);
+      for (const startDay of occurrenceStarts(it, fromDay, toDay)) {
+        for (let i = 0, d = parseLocal(startDay); i <= span; i++, d = addDays(d, 1)) {
+          const day = ymd(d);
+          if (day >= fromDay && day <= toDay) push(day, it);
+        }
+      }
     } else {
       const day = dueDay(it);
-      if (day) push(day, it);
+      if (day && day >= fromDay && day <= toDay) push(day, it);
     }
   }
   for (const list of map.values()) list.sort((a, b) => entrySortKey(a).localeCompare(entrySortKey(b)));
@@ -134,10 +138,10 @@ function entrySortKey(it) {
   return (it.allDay ? '0' : '1') + (it.start.split('T')[1] || '');
 }
 
-function entriesOn(day) { return calendarEntries().get(day) || []; }
+function entriesOn(day) { return calendarEntries(day, day).get(day) || []; }
 
 function chipLabel(it) {
-  if (it.kind === 'event') return (it.allDay ? '' : (it.start.split('T')[1] || '') + ' ') + (it.title || 'Untitled');
+  if (it.kind === 'event') return (it.repeat ? '↻ ' : '') + (it.allDay ? '' : (it.start.split('T')[1] || '') + ' ') + (it.title || 'Untitled');
   return it.title || 'Untitled';
 }
 
@@ -147,7 +151,7 @@ function renderCalendar() {
   $('p-cal-weekdays').innerHTML = WEEKDAYS.map(d => `<div>${d}</div>`).join('');
   const first = new Date(m.getFullYear(), m.getMonth(), 1);
   const start = addDays(first, -((first.getDay() + 6) % 7));
-  const entries = calendarEntries();
+  const entries = calendarEntries(ymd(start), ymd(addDays(start, 41)));
   const today = ymd(new Date());
   let html = '';
   for (let i = 0; i < 42; i++) {

@@ -26,11 +26,14 @@
 
 /* todo list */
 #p-quickadd { padding: 14px 18px 6px; }
-#p-quickadd input, #p-listbar input, #p-listbar select, .p-field input, .p-prop input[type=text], .p-prop input[type=number], .p-prop input[type=date], .p-prop input[type=datetime-local], .p-prop select, .p-prop textarea, .p-addprop input, .p-addprop select, .p-addsel, .p-modal input[type=text] {
+#p-quickadd input, #p-listbar input, #p-listbar select, .p-field input, .p-field select, .p-prop input[type=text], .p-prop input[type=url], .p-prop input[type=number], .p-prop input[type=date], .p-prop input[type=datetime-local], .p-prop select, .p-prop textarea, .p-addprop input, .p-addprop select, .p-addsel, .p-modal input[type=text] {
   width: 100%; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; outline: none; user-select: text; color-scheme: dark;
 }
-#p-quickadd input:focus, #p-listbar input:focus, .p-field input:focus, .p-prop input:focus, .p-prop select:focus, .p-prop textarea:focus, .p-addprop input:focus, .p-modal input:focus { border-color: var(--accent); }
-.p-prop select option, .p-addsel option, .p-addprop option, #p-listbar option { background: var(--surface2); }
+#p-quickadd input:focus, #p-listbar input:focus, .p-field input:focus, .p-field select:focus, .p-prop input:focus, .p-prop select:focus, .p-prop textarea:focus, .p-addprop input:focus, .p-modal input:focus { border-color: var(--accent); }
+.p-prop option, .p-field option, .p-prop select option, .p-addsel option, .p-addprop option, #p-listbar option { background: var(--surface2); }
+.p-hint { color: var(--text2); font-size: 11px; padding: 2px 4px; }
+.p-field .p-tags { margin-bottom: 4px; }
+.p-filebox input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 3px 4px; }
 #p-listbar { display: flex; gap: 8px; padding: 4px 18px 10px; }
 #p-listbar select { width: 160px; }
 #p-list { flex: 1; overflow-y: auto; padding: 0 18px 18px; }

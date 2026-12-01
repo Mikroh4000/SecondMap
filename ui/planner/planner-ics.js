@@ -40,12 +40,29 @@ function propText(p) {
   return String(v ?? '');
 }
 
+const ICS_FREQ = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
+
+// RRULE (with the "stop repeating" date as UNTIL, inclusive) and EXDATE lines for a recurring event.
+function icsRepeat(item) {
+  const rep = item.repeat;
+  if (!rep) return [];
+  let rule = `RRULE:FREQ=${ICS_FREQ[rep.freq]};INTERVAL=${Math.max(1, rep.interval | 0)}`;
+  if (rep.until) rule += item.allDay ? `;UNTIL=${rep.until.replace(/-/g, '')}` : `;UNTIL=${rep.until.replace(/-/g, '')}T235959`;
+  const out = [rule];
+  if (rep.exceptions.length) {
+    const time = item.start.split('T')[1];
+    const days = rep.exceptions.map(d => item.allDay ? d.replace(/-/g, '') : icsDateTime(`${d}T${time}`));
+    out.push(item.allDay ? `EXDATE;VALUE=DATE:${days.join(',')}` : `EXDATE:${days.join(',')}`);
+  }
+  return out;
+}
+
 function icsDescription(item) {
   const lines = [];
   const text = getProp(item, 'text');
   if (text && text.value) lines.push(text.value, '');
   for (const p of item.props) {
-    if (p.key === 'text' || p.key === 'place' || p.key === 'priority') continue;
+    if (p.key === 'text' || p.key === 'place' || p.key === 'priority' || p.key === 'website') continue;
     const t = propText(p);
     if (t) lines.push(`${p.name}: ${t}`);
   }
@@ -67,6 +84,7 @@ function icsComponent(item, stamp) {
     } else {
       out.push(`DTSTART:${icsDateTime(item.start)}`, `DTEND:${icsDateTime(item.end || item.start)}`);
     }
+    out.push(...icsRepeat(item));
   } else {
     const due = getProp(item, 'due');
     if (due && due.value) out.push(due.value.length === 10 ? `DUE;VALUE=DATE:${icsDate(parseLocal(due.value))}` : `DUE:${icsDateTime(due.value)}`);
@@ -78,6 +96,8 @@ function icsComponent(item, stamp) {
   if (desc) out.push(`DESCRIPTION:${icsEscape(desc)}`);
   const place = getProp(item, 'place');
   if (place && place.value) out.push(`LOCATION:${icsEscape(place.value)}`);
+  const site = normalizeUrl(getProp(item, 'website')?.value);
+  if (site) out.push(`URL:${site}`);
   const prio = ICS_PRIORITY[getProp(item, 'priority')?.value];
   if (prio) out.push(`PRIORITY:${prio}`);
   const emails = getProp(item, 'emails');

@@ -83,7 +83,7 @@ function wireEvents() {
     const cell = e.target.closest('.p-cell');
     if (!cell) return;
     const chip = e.target.closest('.p-chip');
-    if (chip) { selectObj('item', chip.dataset.id); return; }
+    if (chip) { P.selDay = cell.dataset.day; selectObj('item', chip.dataset.id); return; }
     if (e.target.closest('.p-cell-add')) { createItem('event', { day: cell.dataset.day }); return; }
     gotoDay(cell.dataset.day);
     P.sel = null;

@@ -45,11 +45,11 @@ async function plannerGet(store, id) {
   });
 }
 
-// Property types: text, longtext, number, checkbox, date, datetime, select, people, email, phone, file.
+// Property types: text, longtext, number, checkbox, date, datetime, select, url, people, email, phone, file.
 // people/email/phone hold a list of strings; file holds { fileId, name, size } or null.
 const PROP_TYPES = [
   ['text', 'Text'], ['longtext', 'Long text'], ['number', 'Number'], ['checkbox', 'Checkbox'],
-  ['date', 'Date'], ['datetime', 'Date & time'], ['select', 'Choice'],
+  ['date', 'Date'], ['datetime', 'Date & time'], ['select', 'Choice'], ['url', 'Website'],
   ['people', 'Persons'], ['email', 'Emails'], ['phone', 'Phone numbers'], ['file', 'PDF file'],
 ];
 
@@ -64,7 +64,18 @@ const STANDARD_PROPS = [
   { key: 'emails', name: 'Emails', type: 'email' },
   { key: 'phones', name: 'Phone numbers', type: 'phone' },
   { key: 'place', name: 'Place', type: 'text' },
+  { key: 'website', name: 'Website', type: 'url' },
 ];
+
+// Bare "example.com" is accepted and opened as https; only http(s) links are ever opened.
+function normalizeUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(s) ? s : 'https://' + s);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.href : null;
+  } catch { return null; }
+}
 
 // ─── date helpers (local time, 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:mm') ───
 const pad2 = n => String(n).padStart(2, '0');

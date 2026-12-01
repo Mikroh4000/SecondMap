@@ -90,6 +90,7 @@ function renderEditor() {
     parts.push(`<label class="p-check-line"><input type="checkbox" data-f="allday" ${obj.allDay ? 'checked' : ''}> All day</label>
       <div class="p-field"><label>Starts</label><input type="${t}" data-f="start" value="${cut(obj.start)}"></div>
       <div class="p-field"><label>Ends</label><input type="${t}" data-f="end" value="${cut(obj.end)}"></div>`);
+    parts.push(repeatHtml(obj));
   }
   parts.push('<div class="p-sec-title">Properties</div>');
   parts.push(obj.props.map(propRowHtml).join('') || '<div class="d-empty">No properties.</div>');
@@ -99,6 +100,24 @@ function renderEditor() {
   parts.push(`<div class="p-actions">${isTpl ? `<button class="d-wide" data-act="use-tpl">Create ${obj.kind} from template</button>` : '<button class="d-wide" data-act="save-tpl">Save as template</button>'}
     <button class="d-wide p-danger" data-act="del-obj">Delete ${isTpl ? 'template' : (isEvent ? 'event' : 'todo')}</button></div>`);
   host.innerHTML = parts.join('');
+}
+
+function repeatHtml(obj) {
+  const rep = obj.repeat;
+  let html = `<div class="p-field"><label>Repeats</label><select data-f="repeat-freq">
+    <option value="">Does not repeat</option>${REPEAT_FREQS.map(([v, l]) => `<option value="${v}"${rep && rep.freq === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  if (!rep) return html;
+  const unit = REPEAT_FREQS.find(f => f[0] === rep.freq)[2];
+  const startDay = obj.start.slice(0, 10);
+  html += `<div class="p-field"><label>Every (${unit})</label><input type="number" min="1" max="999" data-f="repeat-interval" value="${rep.interval}"></div>
+    <div class="p-field"><label>Stop repeating on</label>
+      <div class="p-filebox"><input type="date" data-f="repeat-until" value="${esc(rep.until)}" min="${startDay}">
+      ${rep.until ? '<button class="d-icon-btn" data-act="clear-until" title="Repeat forever">×</button>' : ''}</div></div>
+    <div class="p-field"><label>Exceptions (skipped dates)</label>
+      <div class="p-tags">${rep.exceptions.map((d, i) => `<span class="p-tagchip">${esc(fmtDateTime(d))}<button data-act="rm-exc" data-i="${i}">×</button></span>`).join('') || '<span class="p-hint">none</span>'}</div>
+      <div class="p-filebox"><input type="date" id="p-exc-date" value="${esc(isRepeatStart(obj, P.selDay) ? P.selDay : '')}">
+      <button class="d-icon-btn" data-act="add-exc" title="Skip this date">＋</button></div></div>`;
+  return html;
 }
 
 function propRowHtml(p) {
@@ -116,6 +135,10 @@ function propRowHtml(p) {
       input = `<select ${id}><option value=""></option>${opts.map(o => `<option${o === p.value ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
       break;
     }
+    case 'url':
+      input = `<div class="p-filebox"><input type="url" ${id} value="${esc(p.value)}" placeholder="https://…">
+        <button class="d-icon-btn" data-act="open-url" data-pid="${p.id}" title="Open in browser">↗</button></div>`;
+      break;
     case 'people': case 'email': case 'phone': {
       const ph = { people: 'Add person…', email: 'Add email…', phone: 'Add phone number…' }[p.type];
       input = `<div class="p-tags">${p.value.map((v, i) => `<span class="p-tagchip">${esc(v)}<button data-act="rm-tag" data-pid="${p.id}" data-i="${i}">×</button></span>`).join('')}
@@ -164,7 +187,7 @@ function dayAgendaHtml() {
   const day = parseLocal(P.selDay);
   const list = entriesOn(P.selDay);
   const rows = list.map(it => `<div class="p-agenda-row ${it.kind}${it.done ? ' done' : ''}" data-act="agenda-entry" data-id="${it.id}">
-    <span class="p-agenda-time">${it.kind === 'event' ? (it.allDay ? 'all day' : it.start.split('T')[1]) : '☑'}</span><span>${esc(it.title) || '<i>Untitled</i>'}</span></div>`).join('');
+    <span class="p-agenda-time">${it.kind === 'event' ? (it.allDay ? 'all day' : it.start.split('T')[1]) : '☑'}</span><span>${it.repeat ? '↻ ' : ''}${esc(it.title) || '<i>Untitled</i>'}</span></div>`).join('');
   const tpls = P.templates.length ? `<select class="p-addsel" id="p-agenda-tpl"><option value="">New from template…</option>${P.templates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>` : '';
   return `<div class="p-sec-title">${esc(day.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div>
     <div class="p-agenda-btns"><button class="d-wide" data-act="agenda-new-event">+ Event</button><button class="d-wide" data-act="agenda-new-todo">+ Todo due this day</button></div>
@@ -258,6 +281,7 @@ function fixEventRange(obj, changed) {
     if (changed === 'end') obj.start = obj.end;
     else obj.end = obj.allDay ? obj.start : (() => { const d = new Date(s.getTime() + 3600000); return `${ymd(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`; })();
   }
+  fixRepeat(obj);
 }
 
 function setKind(obj, kind) {
@@ -268,7 +292,7 @@ function setKind(obj, kind) {
     const day = dueDay(obj) || ymd(new Date());
     obj.allDay = false; obj.start = `${day}T09:00`; obj.end = `${day}T10:00`;
   } else {
-    delete obj.allDay; delete obj.start; delete obj.end;
+    delete obj.allDay; delete obj.start; delete obj.end; delete obj.repeat;
   }
   queueSave(P.sel.type, obj);
   if (!isTpl) revealItem(obj);
@@ -284,7 +308,7 @@ function initEditorEvents() {
     if (!obj) return;
     if (t.dataset.f === 'title' || t.dataset.f === 'name') obj[t.dataset.f] = t.value;
     else if (t.dataset.pname) { const p = findProp(obj, t.dataset.pname); if (p) p.name = t.value; }
-    else if (t.dataset.pid && (t.tagName === 'TEXTAREA' || t.type === 'text' || t.type === 'number')) { const p = findProp(obj, t.dataset.pid); if (p) p.value = t.value; }
+    else if (t.dataset.pid && (t.tagName === 'TEXTAREA' || t.type === 'text' || t.type === 'number' || t.type === 'url')) { const p = findProp(obj, t.dataset.pid); if (p) p.value = t.value; }
     else if (t.dataset.tagpid && t.value.endsWith(',')) { addTags(obj, findProp(obj, t.dataset.tagpid), t.value); return; }
     else return;
     queueSave(P.sel.type, obj);
@@ -319,6 +343,23 @@ function initEditorEvents() {
       if (!t.value) { renderEditor(); return; }
       obj[f] = t.value;
       fixEventRange(obj, f);
+      queueSave('item', obj); renderEditor(); renderAll();
+      return;
+    }
+    if (f === 'repeat-freq') {
+      obj.repeat = t.value ? { ...(obj.repeat || newRepeat(t.value)), freq: t.value } : undefined;
+      if (!obj.repeat) delete obj.repeat;
+      queueSave('item', obj); renderEditor(); renderAll();
+      return;
+    }
+    if (f === 'repeat-interval') {
+      obj.repeat.interval = Math.min(999, Math.max(1, parseInt(t.value, 10) || 1));
+      queueSave('item', obj); renderEditor(); renderAll();
+      return;
+    }
+    if (f === 'repeat-until') {
+      obj.repeat.until = t.value;
+      fixRepeat(obj);
       queueSave('item', obj); renderEditor(); renderAll();
       return;
     }
@@ -373,6 +414,21 @@ function initEditorEvents() {
         addingCustomProp = false; save(); break;
       }
       case 'cancel-custom': addingCustomProp = false; renderEditor(); break;
+      case 'clear-until': obj.repeat.until = ''; save(); break;
+      case 'add-exc': {
+        const day = $('p-exc-date').value;
+        if (!day) { showToast('Pick the date to skip', 'err'); return; }
+        if (!obj.repeat.exceptions.includes(day)) obj.repeat.exceptions.push(day);
+        obj.repeat.exceptions.sort();
+        save(); break;
+      }
+      case 'rm-exc': obj.repeat.exceptions.splice(i, 1); save(); break;
+      case 'open-url': {
+        const url = normalizeUrl(findProp(obj, pid).value);
+        if (!url) { showToast('Enter a valid http(s) website address', 'err'); return; }
+        window.open(url, '_blank', 'noopener');
+        break;
+      }
       case 'add-link': openLinkPicker(); break;
       case 'open-link': if (!e.target.closest('[data-act="rm-link"]')) openLink(obj.links[i]); break;
       case 'rm-link': obj.links.splice(i, 1); save(); break;
