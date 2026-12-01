@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecondMap Planner</title>
+<link rel="stylesheet" href="design.css">
+<link rel="stylesheet" href="shared-sidebar.css">
+<link rel="stylesheet" href="planner.css">
+</head>
+<body>
+
+<div id="d-topbar">
+  <button class="d-btn" id="d-btn-library" title="Mind maps & designs">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="12" x2="10" y2="12"/></svg>
+  </button>
+  <a class="d-btn d-back" href="index.html" title="Open the mind map">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3L5 8l5 5"/></svg>
+    Mind map
+  </a>
+  <a class="d-btn d-back" href="design.html" title="Open the design editor">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="8" height="8" rx="1.5"/><circle cx="10.5" cy="10.5" r="3.5"/></svg>
+    Design
+  </a>
+  <div class="d-logo">Second<span>Plan</span></div>
+  <div class="d-sep"></div>
+  <div id="p-views">
+    <button class="d-btn active" data-view="todos">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4l1.5 1.5L6 3M2 9l1.5 1.5L6 8M8 4.5h6M8 9.5h6M2 14h12"/></svg>
+      Todos
+    </button>
+    <button class="d-btn" data-view="calendar">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg>
+      Calendar
+    </button>
+  </div>
+  <div class="d-sep"></div>
+  <button class="d-btn" id="p-new-todo" title="New todo (N)">+ Todo</button>
+  <button class="d-btn" id="p-new-event" title="New event (E)">+ Event</button>
+  <div class="d-spacer"></div>
+  <div class="d-menu" id="p-file-menu">
+    <button class="d-btn" id="p-file-btn">Export ▾</button>
+    <div class="d-menu-list">
+      <button data-scope="all">Everything (.ics)</button>
+      <button data-scope="events">Events only (.ics)</button>
+      <button data-scope="todos">Todos only (.ics)</button>
+    </div>
+  </div>
+</div>
+
+<!-- SIDEBAR (Mind maps + Designs; shared with index.html/design.html, see js/library-sidebar.js) -->
+<div id="sidebar-overlay"></div>
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h2>Library</h2>
+    <button class="modal-close" id="sidebar-close-btn">×</button>
+  </div>
+  <div id="sidebar-tabs" data-default-tab="mindmaps">
+    <button class="active" data-tab="mindmaps">Mind maps</button>
+    <button data-tab="designs">Designs</button>
+  </div>
+  <button id="sidebar-new-btn">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="2" x2="8" y2="14"/><line x1="2" y1="8" x2="14" y2="8"/></svg>
+    <span id="sidebar-new-label">New mind map</span>
+  </button>
+  <div id="sidebar-list"></div>
+  <div id="sidebar-footer">Stored locally</div>
+</div>
+
+<div id="p-main">
+  <aside id="p-left">
+    <div class="p-section-head"><span>Lists</span></div>
+    <div id="p-filters"></div>
+    <div class="p-section-head"><span>Templates</span>
+      <span>
+        <button class="d-icon-btn" id="p-add-tpl-todo" title="New todo template">+☑</button>
+        <button class="d-icon-btn" id="p-add-tpl-event" title="New event template">+📅</button>
+      </span>
+    </div>
+    <div id="p-templates"></div>
+  </aside>
+
+  <section id="p-center">
+    <div id="p-todos-view">
+      <div id="p-quickadd"><input id="p-quickadd-input" type="text" placeholder="Add a todo and press Enter…" autocomplete="off"></div>
+      <div id="p-listbar">
+        <input id="p-search" type="text" placeholder="Search…" autocomplete="off">
+        <select id="p-sort" title="Sort">
+          <option value="due">Sort: due date</option>
+          <option value="priority">Sort: priority</option>
+          <option value="created">Sort: newest</option>
+          <option value="title">Sort: title</option>
+        </select>
+      </div>
+      <div id="p-list"></div>
+    </div>
+    <div id="p-calendar-view" hidden>
+      <div id="p-cal-head">
+        <button class="d-btn" id="p-cal-prev" title="Previous month">‹</button>
+        <button class="d-btn" id="p-cal-today">Today</button>
+        <button class="d-btn" id="p-cal-next" title="Next month">›</button>
+        <div id="p-cal-title"></div>
+      </div>
+      <div id="p-cal-weekdays"></div>
+      <div id="p-cal-grid"></div>
+    </div>
+  </section>
+
+  <aside id="p-right"></aside>
+</div>
+
+<div id="d-toast"></div>
+<input type="file" id="p-file-input" accept="application/pdf,.pdf" hidden>
+
+<!-- Classic scripts sharing one global scope: the load order matters (planner-boot.js last). -->
+<script src="design/design-db.js"></script>
+<script src="js/maps-lite.js"></script>
+<script src="planner/planner-db.js"></script>
+<script src="planner/planner-ics.js"></script>
+<script src="planner/planner-state.js"></script>
+<script src="planner/planner-view.js"></script>
+<script src="planner/planner-editor.js"></script>
+<script src="js/library-sidebar.js"></script>
+<script src="planner/planner-boot.js"></script>
+</body>
+</html>

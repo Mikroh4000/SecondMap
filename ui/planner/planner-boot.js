@@ -1,0 +1,118 @@
+// Planner – event wiring and startup.
+
+async function saveTextFile(content, defaultName, filterName, extensions) {
+  if (window.__TAURI__?.dialog && window.__TAURI__?.fs) {
+    try {
+      const path = await window.__TAURI__.dialog.save({ defaultPath: defaultName, filters: [{ name: filterName, extensions }] });
+      if (!path) return false;
+      await window.__TAURI__.fs.writeTextFile(path, content);
+      return true;
+    } catch (e) { console.error('Save dialog error:', e); }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
+  a.download = defaultName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  return true;
+}
+
+async function exportIcs(scope) {
+  const { text, count } = buildIcs(P.items, scope);
+  if (!count) { showToast('Nothing to export'); return; }
+  const name = { all: 'secondmap-planner', events: 'secondmap-events', todos: 'secondmap-todos' }[scope] + '.ics';
+  if (await saveTextFile(text, name, 'iCalendar', ['ics'])) showToast(`Exported ${count} entr${count === 1 ? 'y' : 'ies'}`, 'ok');
+}
+
+function wireEvents() {
+  document.querySelectorAll('#p-views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  $('p-new-todo').addEventListener('click', () => createItem('todo', { day: P.view === 'calendar' ? P.selDay : null }));
+  $('p-new-event').addEventListener('click', () => createItem('event', { day: P.view === 'calendar' ? P.selDay : null }));
+
+  $('p-file-btn').addEventListener('click', e => { e.stopPropagation(); $('p-file-menu').classList.toggle('open'); });
+  document.addEventListener('click', () => $('p-file-menu').classList.remove('open'));
+  $('p-file-menu').querySelector('.d-menu-list').addEventListener('click', e => { const b = e.target.closest('button'); if (b) exportIcs(b.dataset.scope); });
+  $('p-file-input').addEventListener('change', e => { storeAttachedFile(e.target.files[0]); e.target.value = ''; });
+
+  // left panel
+  $('p-filters').addEventListener('click', e => {
+    const b = e.target.closest('[data-filter]');
+    if (!b) return;
+    P.filter = b.dataset.filter;
+    if (P.view !== 'todos') setView('todos'); else renderAll();
+  });
+  $('p-add-tpl-todo').addEventListener('click', () => createTemplate('todo'));
+  $('p-add-tpl-event').addEventListener('click', () => createTemplate('event'));
+  $('p-templates').addEventListener('click', e => {
+    const row = e.target.closest('.p-tpl');
+    if (!row) return;
+    const tpl = P.templates.find(t => t.id === row.dataset.id);
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'use') createFromTemplate(tpl);
+    else if (act === 'del') removeObj('template', tpl);
+    else selectObj('template', tpl.id);
+  });
+
+  // todo list
+  $('p-quickadd-input').addEventListener('keydown', e => {
+    e.stopPropagation();
+    const title = e.target.value.trim();
+    if (e.key !== 'Enter' || !title) return;
+    e.target.value = '';
+    createItem('todo', { title }).then(() => $('p-quickadd-input').focus());
+  });
+  $('p-search').addEventListener('input', e => { P.query = e.target.value; renderTodoList(); });
+  $('p-sort').addEventListener('change', e => { P.sort = e.target.value; renderTodoList(); });
+  $('p-list').addEventListener('click', e => {
+    const row = e.target.closest('.p-row');
+    if (!row) return;
+    const item = P.items.find(i => i.id === row.dataset.id);
+    if (e.target.closest('.p-check')) return;
+    if (e.target.closest('.p-row-del')) removeObj('item', item); else selectObj('item', item.id);
+  });
+  $('p-list').addEventListener('change', e => {
+    const row = e.target.closest('.p-row');
+    if (row && e.target.classList.contains('p-check')) toggleDone(P.items.find(i => i.id === row.dataset.id), e.target.checked);
+  });
+
+  // calendar
+  $('p-cal-prev').addEventListener('click', () => shiftMonth(-1));
+  $('p-cal-next').addEventListener('click', () => shiftMonth(1));
+  $('p-cal-today').addEventListener('click', () => { gotoDay(ymd(new Date())); P.sel = null; renderAll(); renderEditor(); });
+  $('p-cal-grid').addEventListener('click', e => {
+    const cell = e.target.closest('.p-cell');
+    if (!cell) return;
+    const chip = e.target.closest('.p-chip');
+    if (chip) { selectObj('item', chip.dataset.id); return; }
+    if (e.target.closest('.p-cell-add')) { createItem('event', { day: cell.dataset.day }); return; }
+    gotoDay(cell.dataset.day);
+    P.sel = null;
+    renderAll();
+    renderEditor();
+  });
+  $('p-cal-grid').addEventListener('dblclick', e => {
+    const cell = e.target.closest('.p-cell');
+    if (cell && !e.target.closest('.p-chip, .p-cell-add')) createItem('event', { day: cell.dataset.day });
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.key === 'n') { e.preventDefault(); $('p-new-todo').click(); }
+    else if (e.key === 'e') { e.preventDefault(); $('p-new-event').click(); }
+    else if (e.key === 'Escape' && P.sel) selectObj(null);
+  });
+
+  // keep link names fresh after the library sidebar renamed/deleted something
+  const refreshAfterSidebar = () => refreshLibrary().then(renderEditor);
+  $('sidebar-close-btn').addEventListener('click', refreshAfterSidebar);
+  $('sidebar-overlay').addEventListener('click', refreshAfterSidebar);
+}
+
+(async function boot() {
+  [P.items, P.templates] = await Promise.all([plannerGetAll('items'), plannerGetAll('templates')]);
+  P.templates.sort((a, b) => a.created - b.created);
+  await refreshLibrary();
+  wireEvents();
+  initEditorEvents();
+  setView('todos');
+})();
