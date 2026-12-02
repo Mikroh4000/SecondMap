@@ -106,6 +106,149 @@ function icsComponent(item, stamp) {
   return out;
 }
 
+// ─── import (.ics -> new items) ───
+
+function icsUnescape(s) {
+  return String(s ?? '').replace(/\\[nN]/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
+}
+
+// Reverses icsFold: lines starting with a space/tab are continuations of the previous line.
+function icsUnfold(text) {
+  const out = [];
+  for (const raw of text.split(/\r\n|\r|\n/)) {
+    if (/^[ \t]/.test(raw) && out.length) out[out.length - 1] += raw.slice(1);
+    else if (raw !== '') out.push(raw);
+  }
+  return out;
+}
+
+// "NAME;PARAM=VAL;...:VALUE" -> { name, params, value }. Splits on the first colon.
+function icsSplitLine(line) {
+  const idx = line.indexOf(':');
+  if (idx < 0) return null;
+  const segs = line.slice(0, idx).split(';');
+  const params = {};
+  for (let i = 1; i < segs.length; i++) {
+    const eq = segs[i].indexOf('=');
+    if (eq >= 0) params[segs[i].slice(0, eq).toUpperCase()] = segs[i].slice(eq + 1);
+  }
+  return { name: segs[0].toUpperCase(), params, value: line.slice(idx + 1) };
+}
+
+// DATE (YYYYMMDD) or DATE-TIME (YYYYMMDDTHHmmss[Z]) into our 'YYYY-MM-DD' / 'YYYY-MM-DDTHH:mm'.
+// A trailing Z (UTC) is converted to local time; floating times are taken as-is.
+function icsParseDate(value) {
+  const m = String(value).match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
+  if (!m) return null;
+  const [, y, mo, d, hh, mm, , z] = m;
+  if (hh == null) return `${y}-${mo}-${d}`;
+  if (z) {
+    const u = new Date(Date.UTC(+y, +mo - 1, +d, +hh, +mm));
+    return `${u.getFullYear()}-${pad2(u.getMonth() + 1)}-${pad2(u.getDate())}T${pad2(u.getHours())}:${pad2(u.getMinutes())}`;
+  }
+  return `${y}-${mo}-${d}T${hh}:${mm}`;
+}
+
+const ICS_FREQ_IN = { DAILY: 'daily', WEEKLY: 'weekly', MONTHLY: 'monthly', YEARLY: 'yearly' };
+const ICS_TODO_STATUS_IN = { 'NEEDS-ACTION': 'Open', 'IN-PROCESS': 'In progress', 'COMPLETED': 'Done', 'CANCELLED': 'Open' };
+// Reverse of ICS_PRIORITY's [1,3,5,9] bands.
+const ICS_PRIORITY_IN = [[1, 2, 'Urgent'], [3, 4, 'High'], [5, 6, 'Medium'], [7, 9, 'Low']];
+function icsPriorityName(raw) {
+  const n = parseInt(raw, 10);
+  return (ICS_PRIORITY_IN.find(([lo, hi]) => n >= lo && n <= hi) || [])[2] || null;
+}
+
+// Splits unfolded lines into { type: 'VEVENT'|'VTODO', fields: [{name, params, value}] } records.
+function icsComponents(text) {
+  const comps = [];
+  let cur = null;
+  for (const raw of icsUnfold(text)) {
+    if (raw === 'BEGIN:VEVENT' || raw === 'BEGIN:VTODO') { cur = { type: raw.slice(6), fields: [] }; continue; }
+    if (raw === 'END:VEVENT' || raw === 'END:VTODO') { if (cur) comps.push(cur); cur = null; continue; }
+    if (!cur) continue;
+    const f = icsSplitLine(raw);
+    if (f) cur.fields.push(f);
+  }
+  return comps;
+}
+function icsField(comp, name) { return comp.fields.find(f => f.name === name) || null; }
+function icsFields(comp, name) { return comp.fields.filter(f => f.name === name); }
+
+function icsBuildRepeat(comp) {
+  const rrule = icsField(comp, 'RRULE');
+  if (!rrule) return null;
+  const parts = {};
+  for (const kv of rrule.value.split(';')) { const [k, v] = kv.split('='); parts[k.toUpperCase()] = v; }
+  const freq = ICS_FREQ_IN[parts.FREQ];
+  if (!freq) return null;
+  const rep = newRepeat(freq);
+  rep.interval = Math.max(1, parseInt(parts.INTERVAL, 10) || 1);
+  if (parts.UNTIL) rep.until = (icsParseDate(parts.UNTIL) || '').slice(0, 10);
+  for (const ex of icsFields(comp, 'EXDATE')) {
+    for (const v of ex.value.split(',')) { const d = icsParseDate(v.trim()); if (d) rep.exceptions.push(d.slice(0, 10)); }
+  }
+  return rep;
+}
+
+// One VEVENT/VTODO record -> a fresh planner item (new id; UIDs of re-imported files are not deduplicated).
+function icsItemFromComponent(comp) {
+  const isEvent = comp.type === 'VEVENT';
+  const item = newItem(isEvent ? 'event' : 'todo', null);
+
+  const summary = icsField(comp, 'SUMMARY');
+  if (summary) item.title = icsUnescape(summary.value);
+
+  const created = icsField(comp, 'CREATED');
+  if (created) {
+    const d = icsParseDate(created.value);
+    if (d) { getProp(item, 'created').value = d.includes('T') ? d : d + 'T00:00'; item.created = parseLocal(d)?.getTime() ?? item.created; }
+  }
+
+  if (isEvent) {
+    const dtstart = icsField(comp, 'DTSTART');
+    const dtend = icsField(comp, 'DTEND');
+    item.allDay = dtstart?.params.VALUE === 'DATE';
+    if (dtstart) item.start = icsParseDate(dtstart.value);
+    if (dtend) {
+      let end = icsParseDate(dtend.value);
+      if (item.allDay && end) end = ymd(addDays(parseLocal(end), -1)); // export stores an exclusive DTEND for all-day events
+      item.end = end;
+    }
+    if (!item.end) item.end = item.start;
+    const rep = icsBuildRepeat(comp);
+    if (rep) item.repeat = rep;
+  } else {
+    const due = icsField(comp, 'DUE');
+    if (due) getProp(item, 'due').value = icsParseDate(due.value);
+    const status = icsField(comp, 'STATUS');
+    const mapped = status && ICS_TODO_STATUS_IN[status.value.toUpperCase()];
+    if (mapped) getProp(item, 'status').value = mapped;
+    if (mapped === 'Done') item.done = true;
+  }
+
+  const desc = icsField(comp, 'DESCRIPTION');
+  if (desc) getProp(item, 'text').value = icsUnescape(desc.value).replace(/\n*Links: [^\n]*$/, '').trim();
+  const loc = icsField(comp, 'LOCATION');
+  if (loc) getProp(item, 'place').value = icsUnescape(loc.value);
+  const url = icsField(comp, 'URL');
+  if (url) getProp(item, 'website').value = icsUnescape(url.value);
+  const prio = icsField(comp, 'PRIORITY');
+  const prioName = prio && icsPriorityName(prio.value);
+  if (prioName) getProp(item, 'priority').value = prioName;
+  const emails = icsFields(comp, 'ATTENDEE').map(f => icsUnescape(f.value).replace(/^mailto:/i, '')).filter(Boolean);
+  if (emails.length) getProp(item, 'emails').value = emails;
+
+  return item;
+}
+
+// Parses an .ics file (as produced by buildIcs, or from any standard calendar/todo app) into new
+// planner items. Events without a usable DTSTART are dropped, mirroring buildIcs's export filter.
+function parseIcs(text) {
+  return icsComponents(text)
+    .map(icsItemFromComponent)
+    .filter(item => item.kind !== 'event' || parseLocal(item.start));
+}
+
 // scope: 'all' | 'events' | 'todos'. Events without a valid start are skipped.
 function buildIcs(items, scope = 'all') {
   const stamp = icsUtcStamp(Date.now());

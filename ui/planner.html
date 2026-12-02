@@ -39,11 +39,12 @@
   <button class="d-btn" id="p-new-event" title="New event (E)">+ Event</button>
   <div class="d-spacer"></div>
   <div class="d-menu" id="p-file-menu">
-    <button class="d-btn" id="p-file-btn">Export ▾</button>
+    <button class="d-btn" id="p-file-btn">File ▾</button>
     <div class="d-menu-list">
-      <button data-scope="all">Everything (.ics)</button>
-      <button data-scope="events">Events only (.ics)</button>
-      <button data-scope="todos">Todos only (.ics)</button>
+      <button data-scope="all">Export everything (.ics)</button>
+      <button data-scope="events">Export events only (.ics)</button>
+      <button data-scope="todos">Export todos only (.ics)</button>
+      <button id="p-import-btn">Import from file (.ics)</button>
     </div>
   </div>
 </div>
@@ -111,6 +112,7 @@
 
 <div id="d-toast"></div>
 <input type="file" id="p-file-input" accept="application/pdf,.pdf" hidden>
+<input type="file" id="p-import-input" accept=".ics,text/calendar" hidden>
 
 <!-- Classic scripts sharing one global scope: the load order matters (planner-boot.js last). -->
 <script src="design/design-db.js"></script>

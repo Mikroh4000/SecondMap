@@ -24,6 +24,15 @@ async function exportIcs(scope) {
   if (await saveTextFile(text, name, 'iCalendar', ['ics'])) showToast(`Exported ${count} entr${count === 1 ? 'y' : 'ies'}`, 'ok');
 }
 
+async function importIcsFile(file) {
+  let items;
+  try { items = parseIcs(await file.text()); } catch (e) { console.error('Import error:', e); showToast('Could not read that file', 'err'); return; }
+  if (!items.length) { showToast('Nothing to import'); return; }
+  for (const item of items) { P.items.push(item); await plannerPut('items', item); }
+  renderAll();
+  showToast(`Imported ${items.length} entr${items.length === 1 ? 'y' : 'ies'}`, 'ok');
+}
+
 function wireEvents() {
   document.querySelectorAll('#p-views button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
   $('p-new-todo').addEventListener('click', () => createItem('todo', { day: P.view === 'calendar' ? P.selDay : null }));
@@ -31,7 +40,17 @@ function wireEvents() {
 
   $('p-file-btn').addEventListener('click', e => { e.stopPropagation(); $('p-file-menu').classList.toggle('open'); });
   document.addEventListener('click', () => $('p-file-menu').classList.remove('open'));
-  $('p-file-menu').querySelector('.d-menu-list').addEventListener('click', e => { const b = e.target.closest('button'); if (b) exportIcs(b.dataset.scope); });
+  $('p-file-menu').querySelector('.d-menu-list').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.scope) exportIcs(b.dataset.scope);
+    else if (b.id === 'p-import-btn') $('p-import-input').click();
+  });
+  $('p-import-input').addEventListener('change', e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) importIcsFile(file);
+  });
   $('p-file-input').addEventListener('change', e => { storeAttachedFile(e.target.files[0]); e.target.value = ''; });
 
   // left panel
