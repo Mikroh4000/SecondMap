@@ -12,6 +12,8 @@
     "dialog:allow-open",
     "fs:default",
     "fs:allow-write-text-file",
-    "fs:allow-write-file"
+    "fs:allow-write-file",
+    "fs:allow-read-text-file",
+    "notification:default"
   ]
 }

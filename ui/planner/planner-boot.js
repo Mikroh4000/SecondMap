@@ -1,11 +1,14 @@
 // Planner – event wiring and startup.
 
+// Tries the native save dialog first (works on desktop, and on Android where it hands back a content://
+// URI that only tauriWriteTextFile can write to). Falls back to a browser download when there is no
+// Tauri runtime at all (e.g. testing planner.html in a plain browser).
 async function saveTextFile(content, defaultName, filterName, extensions) {
-  if (window.__TAURI__?.dialog && window.__TAURI__?.fs) {
+  if (window.__TAURI_INTERNALS__?.invoke) {
     try {
-      const path = await window.__TAURI__.dialog.save({ defaultPath: defaultName, filters: [{ name: filterName, extensions }] });
+      const path = await tauriInvoke('plugin:dialog|save', { options: { defaultPath: defaultName, filters: [{ name: filterName, extensions }] } });
       if (!path) return false;
-      await window.__TAURI__.fs.writeTextFile(path, content);
+      await tauriWriteTextFile(path, content);
       return true;
     } catch (e) { console.error('Save dialog error:', e); }
   }
@@ -24,13 +27,34 @@ async function exportIcs(scope) {
   if (await saveTextFile(text, name, 'iCalendar', ['ics'])) showToast(`Exported ${count} entr${count === 1 ? 'y' : 'ies'}`, 'ok');
 }
 
-async function importIcsFile(file) {
+async function applyImportedIcs(text) {
   let items;
-  try { items = parseIcs(await file.text()); } catch (e) { console.error('Import error:', e); showToast('Could not read that file', 'err'); return; }
+  try { items = parseIcs(text); } catch (e) { console.error('Import error:', e); showToast('Could not read that file', 'err'); return; }
   if (!items.length) { showToast('Nothing to import'); return; }
   for (const item of items) { P.items.push(item); await plannerPut('items', item); }
+  plannerChanged();
   renderAll();
   showToast(`Imported ${items.length} entr${items.length === 1 ? 'y' : 'ies'}`, 'ok');
+}
+
+async function importIcsFile(file) {
+  let text;
+  try { text = await file.text(); } catch (e) { console.error('Import error:', e); showToast('Could not read that file', 'err'); return; }
+  await applyImportedIcs(text);
+}
+
+// Tries the native open dialog first (works on desktop and Android); falls back to the hidden
+// <input type=file> below when there is no Tauri runtime.
+async function importIcs() {
+  if (window.__TAURI_INTERNALS__?.invoke) {
+    try {
+      const path = await tauriInvoke('plugin:dialog|open', { options: { multiple: false, filters: [{ name: 'iCalendar', extensions: ['ics'] }] } });
+      if (!path) return;
+      await applyImportedIcs(await tauriReadTextFile(path));
+    } catch (e) { console.error('Open dialog error:', e); showToast('Could not read that file', 'err'); }
+    return;
+  }
+  $('p-import-input').click();
 }
 
 function wireEvents() {
@@ -44,8 +68,10 @@ function wireEvents() {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.scope) exportIcs(b.dataset.scope);
-    else if (b.id === 'p-import-btn') $('p-import-input').click();
+    else if (b.id === 'p-import-btn') importIcs();
+    else if (b.id === 'p-sync-open') openSyncDialog();
   });
+  $('p-sync-btn').addEventListener('click', () => { if (syncConfigured()) syncNow({ manual: true }); else openSyncDialog(); });
   $('p-import-input').addEventListener('change', e => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -128,10 +154,15 @@ function wireEvents() {
 }
 
 (async function boot() {
-  [P.items, P.templates] = await Promise.all([plannerGetAll('items'), plannerGetAll('templates')]);
+  const live = async store => (await plannerGetAll(store)).filter(isLive);
+  [P.items, P.templates] = await Promise.all([live('items'), live('templates')]);
   P.templates.sort((a, b) => a.created - b.created);
-  await refreshLibrary();
+  if (!IS_MOBILE) await refreshLibrary(); // the phone has no mind maps/designs; links show their stored title
   wireEvents();
   initEditorEvents();
+  if (IS_MOBILE) initMobile();
   setView('todos');
+  renderSyncStatus();
+  startSyncTriggers();
+  scheduleReminders(1000);
 })();

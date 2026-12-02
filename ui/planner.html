@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>SecondMap Planner</title>
 <link rel="stylesheet" href="design.css">
 <link rel="stylesheet" href="shared-sidebar.css">
@@ -38,9 +38,17 @@
   <button class="d-btn" id="p-new-todo" title="New todo (N)">+ Todo</button>
   <button class="d-btn" id="p-new-event" title="New event (E)">+ Event</button>
   <div class="d-spacer"></div>
+  <button class="d-btn" id="p-sync-btn" title="Set up sync">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 6A5.5 5.5 0 0 0 3.2 4.6M2.5 10A5.5 5.5 0 0 0 12.8 11.4M3 2v3h3M13 14v-3h-3"/></svg>
+    <span id="p-sync-text">Sync off</span>
+  </button>
   <div class="d-menu" id="p-file-menu">
-    <button class="d-btn" id="p-file-btn">File ▾</button>
+    <button class="d-btn" id="p-file-btn" title="Export or import .ics">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 2h5l3 3v9H4z"/><path d="M9 2v3h3"/></svg>
+      <span class="p-file-label">File ▾</span>
+    </button>
     <div class="d-menu-list">
+      <button id="p-sync-open">Sync settings…</button>
       <button data-scope="all">Export everything (.ics)</button>
       <button data-scope="events">Export events only (.ics)</button>
       <button data-scope="todos">Export todos only (.ics)</button>
@@ -95,6 +103,10 @@
       </div>
       <div id="p-list"></div>
     </div>
+    <div id="p-agenda-view" hidden>
+      <div class="p-section-head"><span>Next 30 days</span></div>
+      <div id="p-agenda-list"></div>
+    </div>
     <div id="p-calendar-view" hidden>
       <div id="p-cal-head">
         <button class="d-btn" id="p-cal-prev" title="Previous month">‹</button>
@@ -111,6 +123,14 @@
 </div>
 
 <div id="d-toast"></div>
+<nav id="p-tabbar">
+  <button data-view="todos" class="active"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4l1.5 1.5L6 3M2 9l1.5 1.5L6 8M8 4.5h6M8 9.5h6M2 14h12"/></svg>Todos</button>
+  <button data-view="agenda"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3h12M2 7h12M2 11h8M12 11l1.5 1.5L16 10"/></svg>Agenda</button>
+  <button data-view="calendar"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 7h12M5 1.5v3M11 1.5v3"/></svg>Calendar</button>
+  <button id="p-tab-sync"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 6A5.5 5.5 0 0 0 3.2 4.6M2.5 10A5.5 5.5 0 0 0 12.8 11.4M3 2v3h3M13 14v-3h-3"/></svg>Sync</button>
+</nav>
+<button id="p-fab" title="New todo or event">+</button>
+<div id="p-sheet" hidden></div>
 <input type="file" id="p-file-input" accept="application/pdf,.pdf" hidden>
 <input type="file" id="p-import-input" accept=".ics,text/calendar" hidden>
 
@@ -123,6 +143,10 @@
 <script src="planner/planner-state.js"></script>
 <script src="planner/planner-view.js"></script>
 <script src="planner/planner-editor.js"></script>
+<script src="planner/planner-sync.js"></script>
+<script src="planner/planner-sync-ui.js"></script>
+<script src="planner/planner-notify.js"></script>
+<script src="planner/planner-mobile.js"></script>
 <script src="js/library-sidebar.js"></script>
 <script src="planner/planner-boot.js"></script>
 </body>

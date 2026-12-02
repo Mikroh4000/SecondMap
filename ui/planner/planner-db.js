@@ -3,14 +3,16 @@
 // Relies on designUid() from ../design/design-db.js.
 
 const PLANNER_DB_NAME = 'secondmap-planner';
-const PLANNER_DB_VERSION = 1;
+const PLANNER_DB_VERSION = 2;
 
+// 'items' and 'templates' also hold deletion markers ({ id, deleted: true, updated }) so a delete can sync to
+// other devices (see planner-sync.js); use isLive() to tell them apart. 'conflicts' is the sync conflict history.
 function openPlannerDB() {
   return new Promise((resolve, reject) => {
     const r = indexedDB.open(PLANNER_DB_NAME, PLANNER_DB_VERSION);
     r.onupgradeneeded = () => {
       const d = r.result;
-      for (const name of ['items', 'templates', 'files']) if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath: 'id' });
+      for (const name of ['items', 'templates', 'files', 'conflicts']) if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath: 'id' });
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
@@ -45,6 +47,8 @@ async function plannerGet(store, id) {
   });
 }
 
+function isLive(rec) { return !rec.deleted; }
+
 // Property types: text, longtext, number, checkbox, date, datetime, select, url, people, email, phone, file.
 // people/email/phone hold a list of strings; file holds { fileId, name, size } or null.
 const PROP_TYPES = [
@@ -52,6 +56,9 @@ const PROP_TYPES = [
   ['date', 'Date'], ['datetime', 'Date & time'], ['select', 'Choice'], ['url', 'Website'],
   ['people', 'Persons'], ['email', 'Emails'], ['phone', 'Phone numbers'], ['file', 'PDF file'],
 ];
+
+// [label, minutes before]
+const REMINDER_OPTIONS = [['At time', 0], ['5 minutes before', 5], ['15 minutes before', 15], ['30 minutes before', 30], ['1 hour before', 60], ['1 day before', 1440]];
 
 const STANDARD_PROPS = [
   { key: 'created', name: 'Date created', type: 'datetime' },
@@ -65,7 +72,11 @@ const STANDARD_PROPS = [
   { key: 'phones', name: 'Phone numbers', type: 'phone' },
   { key: 'place', name: 'Place', type: 'text' },
   { key: 'website', name: 'Website', type: 'url' },
+  { key: 'reminder', name: 'Reminder', type: 'select', options: REMINDER_OPTIONS.map(o => o[0]) },
 ];
+
+// Events remind relative to their start (every occurrence), todos relative to "Has to be finished until".
+const DEFAULT_REMINDER = { event: '15 minutes before', todo: 'At time' };
 
 // Bare "example.com" is accepted and opened as https; only http(s) links are ever opened.
 function normalizeUrl(raw) {
@@ -120,6 +131,7 @@ function cloneProp(p) {
 function newItem(kind, day) {
   const now = Date.now();
   const item = { id: designUid(), kind, title: '', done: false, props: standardProps(), links: [], created: now, updated: now };
+  getProp(item, 'reminder').value = DEFAULT_REMINDER[kind];
   if (kind === 'event') {
     const d = day || ymd(new Date());
     item.allDay = false;

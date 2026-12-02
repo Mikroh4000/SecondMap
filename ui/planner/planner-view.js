@@ -52,14 +52,18 @@ function todoSearchText(item) {
 function renderAll() {
   renderFilters();
   renderTemplates();
-  if (P.view === 'todos') renderTodoList(); else renderCalendar();
+  if (P.view === 'todos') renderTodoList();
+  else if (P.view === 'agenda') renderAgenda();
+  else renderCalendar();
 }
 
 function setView(view) {
   P.view = view;
   $('p-todos-view').hidden = view !== 'todos';
+  $('p-agenda-view').hidden = view !== 'agenda';
   $('p-calendar-view').hidden = view !== 'calendar';
-  document.querySelectorAll('#p-views button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.body.dataset.view = view;
+  document.querySelectorAll('#p-views button, #p-tabbar button[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   renderAll();
   renderEditor();
 }
@@ -175,4 +179,33 @@ function gotoDay(day) {
   const d = parseLocal(day);
   P.selDay = day;
   P.month = new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+// ─── agenda (phone): overdue todos, then everything in the next 30 days grouped by day ───
+const AGENDA_DAYS = 30;
+
+function agendaDayLabel(day, today) {
+  if (day === today) return 'Today';
+  if (day === ymd(addDays(parseLocal(today), 1))) return 'Tomorrow';
+  return parseLocal(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function agendaRowHtml(it, extra = '') {
+  const dueV = it.kind === 'todo' ? (getProp(it, 'due')?.value || '') : '';
+  const time = it.kind === 'event' ? (it.allDay ? 'all day' : it.start.split('T')[1]) : (dueV.length > 10 ? '☑ ' + dueV.slice(11, 16) : '☑');
+  return `<div class="p-agenda-row ${it.kind}${it.done ? ' done' : ''}" data-id="${it.id}">
+    <span class="p-agenda-time">${esc(time)}</span><span class="p-agenda-title">${it.repeat ? '↻ ' : ''}${esc(it.title) || '<i>Untitled</i>'}${extra}</span></div>`;
+}
+
+function renderAgenda() {
+  const today = ymd(new Date());
+  const entries = calendarEntries(today, ymd(addDays(new Date(), AGENDA_DAYS)));
+  const overdue = P.items.filter(it => it.kind === 'todo' && isOverdue(it)).sort((a, b) => dueOf(a) - dueOf(b));
+  let html = '';
+  if (overdue.length) html += `<div class="p-agenda-day overdue">Overdue</div>${overdue.map(it => agendaRowHtml(it, ` <span class="p-due overdue">${esc(fmtDateTime(getProp(it, 'due').value))}</span>`)).join('')}`;
+  for (const [day, list] of [...entries].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const open = list.filter(it => !it.done && !(it.kind === 'todo' && isOverdue(it)));
+    if (open.length) html += `<div class="p-agenda-day">${esc(agendaDayLabel(day, today))}</div>${open.map(it => agendaRowHtml(it)).join('')}`;
+  }
+  $('p-agenda-list').innerHTML = html || `<div class="d-empty pad">Nothing planned in the next ${AGENDA_DAYS} days.</div>`;
 }

@@ -1,6 +1,11 @@
 // Planner – shared state, persistence helpers and the cached "library" (mind maps + designs) that
 // todos/events can link to. Loaded before planner-view.js / planner-editor.js / library-sidebar.js.
 
+// The phone app runs the same planner in a reduced "mobile lite" mode (no map/design library, no PDF
+// attachments, single-column layout). `?mobile=1` forces it for testing on a desktop browser.
+const IS_MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent) || /[?&]mobile=1/.test(location.search);
+if (IS_MOBILE) document.body.classList.add('mobile');
+
 const $ = id => document.getElementById(id);
 
 function esc(s) {
@@ -16,7 +21,7 @@ function showToast(msg, kind = '') {
 }
 
 const P = {
-  view: 'todos',          // 'todos' | 'calendar'
+  view: 'todos',          // 'todos' | 'calendar' | 'agenda' (agenda is only reachable on the phone)
   items: [],
   templates: [],
   filter: 'open',         // all | open | done | today | overdue
@@ -47,15 +52,24 @@ async function flushSaves() {
   const jobs = [...pendingSaves.values()];
   pendingSaves.clear();
   for (const [type, obj] of jobs) await plannerPut(type === 'template' ? 'templates' : 'items', obj);
+  if (jobs.length) plannerChanged();
 }
 window.addEventListener('beforeunload', flushSaves);
 
+// Tells the sync layer (planner-sync.js) and the reminder scheduler (planner-notify.js) that local data changed.
+function plannerChanged() {
+  if (typeof scheduleSync === 'function') scheduleSync();
+  if (typeof scheduleReminders === 'function') scheduleReminders();
+}
+
+// Deleting leaves a small marker so the deletion reaches the other devices; planner-sync.js prunes old ones.
 async function deleteObj(type, obj) {
   for (const p of obj.props || []) if (p.type === 'file' && p.value) await plannerDelete('files', p.value.fileId);
   pendingSaves.delete(type + ':' + obj.id);
-  await plannerDelete(type === 'template' ? 'templates' : 'items', obj.id);
+  await plannerPut(type === 'template' ? 'templates' : 'items', { id: obj.id, deleted: true, updated: Date.now() });
   const list = type === 'template' ? P.templates : P.items;
   list.splice(list.indexOf(obj), 1);
+  plannerChanged();
 }
 
 // ─── library cache (what links can point to) ───
@@ -89,6 +103,7 @@ function resolveLink(l) {
 }
 
 function openLink(l) {
+  if (IS_MOBILE) return; // no map/design library on the phone; links only show their stored title
   if (!resolveLink(l)) { showToast('That file no longer exists', 'err'); return; }
   flushSaves();
   if (l.kind === 'map') location.href = 'index.html?map=' + encodeURIComponent(l.id);

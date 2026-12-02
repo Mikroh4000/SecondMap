@@ -31,6 +31,7 @@ async function createItem(kind, { day = null, template = null, title = '' } = {}
   if (title) item.title = title;
   P.items.push(item);
   await plannerPut('items', item);
+  plannerChanged();
   revealItem(item);
   selectObj('item', item.id);
   return item;
@@ -40,6 +41,7 @@ async function createTemplate(kind) {
   const t = newTemplate(kind);
   P.templates.push(t);
   await plannerPut('templates', t);
+  plannerChanged();
   selectObj('template', t.id);
   $('p-right').querySelector('[data-f="name"]')?.select();
 }
@@ -74,10 +76,12 @@ async function removeObj(type, obj) {
 function renderEditor() {
   const host = $('p-right');
   const obj = selectedObj();
-  if (!obj) { host.innerHTML = P.view === 'calendar' ? dayAgendaHtml() : '<div class="d-empty pad">Select a todo to edit its properties, or create a new one.</div>'; return; }
+  if (IS_MOBILE) syncMobileEditor(!!obj);
+  if (!obj) { host.innerHTML = P.view === 'calendar' ? dayAgendaHtml() : (IS_MOBILE ? '' : '<div class="d-empty pad">Select a todo to edit its properties, or create a new one.</div>'); return; }
   const isTpl = P.sel.type === 'template';
   const isEvent = obj.kind === 'event';
   const parts = [];
+  if (IS_MOBILE) parts.push('<div class="p-m-bar"><button class="d-btn" data-act="m-back">‹ Back</button></div>');
   if (isTpl) parts.push(`<div class="p-field"><label>Template name</label><input type="text" data-f="name" value="${esc(obj.name)}"></div>`);
   parts.push(`<div class="p-ed-top">
     ${!isTpl && !isEvent ? `<input type="checkbox" class="p-check" data-f="done" ${obj.done ? 'checked' : ''} title="Done">` : ''}
@@ -95,7 +99,7 @@ function renderEditor() {
   parts.push('<div class="p-sec-title">Properties</div>');
   parts.push(obj.props.map(propRowHtml).join('') || '<div class="d-empty">No properties.</div>');
   parts.push(addPropHtml(obj));
-  parts.push(`<div class="p-sec-title">Links <button class="d-icon-btn" data-act="add-link" title="Link a mind map or design">+</button></div>`);
+  parts.push(`<div class="p-sec-title">Links ${IS_MOBILE ? '' : '<button class="d-icon-btn" data-act="add-link" title="Link a mind map or design">+</button>'}</div>`);
   parts.push(obj.links.length ? obj.links.map((l, i) => linkRowHtml(l, i)).join('') : '<div class="d-empty">No linked files.</div>');
   parts.push(`<div class="p-actions">${isTpl ? `<button class="d-wide" data-act="use-tpl">Create ${obj.kind} from template</button>` : '<button class="d-wide" data-act="save-tpl">Save as template</button>'}
     <button class="d-wide p-danger" data-act="del-obj">Delete ${isTpl ? 'template' : (isEvent ? 'event' : 'todo')}</button></div>`);
@@ -121,6 +125,7 @@ function repeatHtml(obj) {
 }
 
 function propRowHtml(p) {
+  if (IS_MOBILE && p.type === 'file') return ''; // PDF attachments never leave the computer
   let input;
   const id = `data-pid="${p.id}"`;
   switch (p.type) {
@@ -165,18 +170,22 @@ function addPropHtml(obj) {
   if (addingCustomProp) {
     return `<div class="p-addprop">
       <input type="text" id="p-new-name" placeholder="Property name">
-      <select id="p-new-type">${PROP_TYPES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+      <select id="p-new-type">${PROP_TYPES.filter(([v]) => !(IS_MOBILE && v === 'file')).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
       <input type="text" id="p-new-options" placeholder="Choices, comma separated" hidden>
       <div class="p-addprop-btns"><button class="d-wide" data-act="add-custom">Add</button><button class="d-wide" data-act="cancel-custom">Cancel</button></div>
     </div>`;
   }
-  const missing = STANDARD_PROPS.filter(def => !getProp(obj, def.key));
+  const missing = STANDARD_PROPS.filter(def => !getProp(obj, def.key) && !(IS_MOBILE && def.type === 'file'));
   return `<select class="p-addsel" id="p-add-prop"><option value="">＋ Add property…</option>
     ${missing.map(d => `<option value="std:${d.key}">${esc(d.name)}</option>`).join('')}
     <option value="custom">Custom property…</option></select>`;
 }
 
 function linkRowHtml(l, i) {
+  if (IS_MOBILE) { // no library on the phone: only the stored title is known
+    return `<div class="p-link"><span>${LINK_ICON[l.kind]}</span><span class="p-link-name">${esc(l.name)}</span>
+      <button class="d-icon-btn" data-act="rm-link" data-i="${i}" title="Remove link">×</button></div>`;
+  }
   const r = resolveLink(l);
   return `<div class="p-link${r ? '' : ' missing'}" data-act="open-link" data-i="${i}" title="${r ? 'Open' : 'This file no longer exists'}">
     <span>${LINK_ICON[l.kind]}</span><span class="p-link-name">${esc(r ? r.name : l.name)}</span><span class="p-link-where">${esc(r ? r.where : 'missing')}</span>
@@ -383,6 +392,7 @@ function initEditorEvents() {
     if (act === 'agenda-entry') { selectObj('item', el.dataset.id); return; }
     if (act === 'agenda-new-event') { createItem('event', { day: P.selDay }); return; }
     if (act === 'agenda-new-todo') { createItem('todo', { day: P.selDay }); return; }
+    if (act === 'm-back') { selectObj(null); return; }
     const obj = selectedObj();
     if (!obj) return;
     const pid = el.dataset.pid, i = +el.dataset.i;
@@ -436,6 +446,7 @@ function initEditorEvents() {
         const t = templateFromItem(obj);
         P.templates.push(t);
         await plannerPut('templates', t);
+        plannerChanged();
         showToast('Template saved', 'ok');
         selectObj('template', t.id);
         break;

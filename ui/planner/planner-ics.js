@@ -62,7 +62,7 @@ function icsDescription(item) {
   const text = getProp(item, 'text');
   if (text && text.value) lines.push(text.value, '');
   for (const p of item.props) {
-    if (p.key === 'text' || p.key === 'place' || p.key === 'priority' || p.key === 'website') continue;
+    if (p.key === 'text' || p.key === 'place' || p.key === 'priority' || p.key === 'website' || p.key === 'reminder') continue;
     const t = propText(p);
     if (t) lines.push(`${p.name}: ${t}`);
   }
@@ -102,6 +102,10 @@ function icsComponent(item, stamp) {
   if (prio) out.push(`PRIORITY:${prio}`);
   const emails = getProp(item, 'emails');
   for (const mail of (emails && emails.value) || []) out.push(`ATTENDEE:mailto:${mail}`);
+  const lead = reminderLeadMinutes(item);
+  if (lead !== null && (isEvent || getProp(item, 'due')?.value)) {
+    out.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEscape(item.title || '(untitled)')}`, `TRIGGER:${lead ? '-PT' + lead + 'M' : 'PT0S'}`, 'END:VALARM');
+  }
   out.push(isEvent ? 'END:VEVENT' : 'END:VTODO');
   return out;
 }
@@ -162,10 +166,13 @@ function icsPriorityName(raw) {
 function icsComponents(text) {
   const comps = [];
   let cur = null;
+  let inAlarm = false; // a VALARM's own DESCRIPTION/TRIGGER lines are not fields of the event
   for (const raw of icsUnfold(text)) {
     if (raw === 'BEGIN:VEVENT' || raw === 'BEGIN:VTODO') { cur = { type: raw.slice(6), fields: [] }; continue; }
-    if (raw === 'END:VEVENT' || raw === 'END:VTODO') { if (cur) comps.push(cur); cur = null; continue; }
-    if (!cur) continue;
+    if (raw === 'END:VEVENT' || raw === 'END:VTODO') { if (cur) comps.push(cur); cur = null; inAlarm = false; continue; }
+    if (raw === 'BEGIN:VALARM') { inAlarm = true; continue; }
+    if (raw === 'END:VALARM') { inAlarm = false; continue; }
+    if (!cur || inAlarm) continue;
     const f = icsSplitLine(raw);
     if (f) cur.fields.push(f);
   }
