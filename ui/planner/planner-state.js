@@ -27,6 +27,7 @@ const P = {
   filter: 'open',         // all | open | done | today | overdue
   query: '',
   sort: 'due',
+  customSorts: [],        // user-defined sorts, e.g. "sort by the Category choice property" (see planner-view.js)
   month: new Date(),      // any date inside the month shown in the calendar
   selDay: ymd(new Date()),
   sel: null,              // { type: 'item' | 'template', id }

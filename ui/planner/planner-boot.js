@@ -108,6 +108,7 @@ function wireEvents() {
   });
   $('p-search').addEventListener('input', e => { P.query = e.target.value; renderTodoList(); });
   $('p-sort').addEventListener('change', e => { P.sort = e.target.value; renderTodoList(); });
+  $('p-sort-manage').addEventListener('click', openCustomSortManager);
   $('p-list').addEventListener('click', e => {
     const row = e.target.closest('.p-row');
     if (!row) return;
@@ -157,10 +158,12 @@ function wireEvents() {
   const live = async store => (await plannerGetAll(store)).filter(isLive);
   [P.items, P.templates] = await Promise.all([live('items'), live('templates')]);
   P.templates.sort((a, b) => a.created - b.created);
+  P.customSorts = loadCustomSorts();
   if (!IS_MOBILE) await refreshLibrary(); // the phone has no mind maps/designs; links show their stored title
   wireEvents();
   initEditorEvents();
   if (IS_MOBILE) initMobile();
+  renderSortOptions();
   setView('todos');
   renderSyncStatus();
   startSyncTriggers();

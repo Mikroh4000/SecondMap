@@ -36,13 +36,21 @@ function visibleTodos() {
   const pred = FILTERS.find(f => f[0] === P.filter)[2];
   const q = P.query.trim().toLowerCase();
   const list = P.items.filter(it => it.kind === 'todo' && pred(it) && (!q || todoSearchText(it).includes(q)));
-  const by = {
+  const by = sortComparator(P.sort);
+  return list.sort((a, b) => by(a, b) || a.title.localeCompare(b.title));
+}
+
+// Comparator for a sort key: one of the 4 built-ins, or the id of a user-defined custom sort (see below).
+function sortComparator(key) {
+  const builtins = {
     due: (a, b) => (dueOf(a)?.getTime() ?? Infinity) - (dueOf(b)?.getTime() ?? Infinity),
     priority: (a, b) => (PRIORITY_RANK[getProp(a, 'priority')?.value] ?? 9) - (PRIORITY_RANK[getProp(b, 'priority')?.value] ?? 9),
     created: (a, b) => b.created - a.created,
     title: (a, b) => a.title.localeCompare(b.title),
-  }[P.sort];
-  return list.sort((a, b) => by(a, b) || a.title.localeCompare(b.title));
+  };
+  if (builtins[key]) return builtins[key];
+  const def = P.customSorts.find(s => s.id === key);
+  return def ? customSortComparator(def) : builtins.due;
 }
 
 function todoSearchText(item) {
@@ -208,4 +216,153 @@ function renderAgenda() {
     if (open.length) html += `<div class="p-agenda-day">${esc(agendaDayLabel(day, today))}</div>${open.map(it => agendaRowHtml(it)).join('')}`;
   }
   $('p-agenda-list').innerHTML = html || `<div class="d-empty pad">Nothing planned in the next ${AGENDA_DAYS} days.</div>`;
+}
+
+// ─── custom sorts ───
+// A custom sort is a user-defined "sort by this property" rule: { id, name, propName, propType, options? }.
+// propName/propType come from one of the properties on the user's todos (standard or custom); custom
+// properties have no shared key across items, so matching is done by name (see findPropByName). Saved
+// locally (not synced between devices, like the sync settings in planner-sync.js).
+const CUSTOM_SORTS_KEY = 'secondmap-planner-custom-sorts-v1';
+
+function loadCustomSorts() {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_SORTS_KEY) || '[]'); } catch { return []; }
+}
+function saveCustomSorts() { localStorage.setItem(CUSTOM_SORTS_KEY, JSON.stringify(P.customSorts)); }
+
+function findPropByName(obj, name) {
+  const n = name.trim().toLowerCase();
+  return (obj.props || []).find(p => p.name.trim().toLowerCase() === n) || null;
+}
+
+// Sortable rank for one item's matching property: numbers/dates/checkboxes become numbers, a "choice"
+// property ranks by its saved option order (just like PRIORITY_RANK above), everything else becomes a
+// lowercase string so it sorts the same way the title does. null means "no such property" (sorts last).
+function customSortKey(item, def) {
+  const prop = findPropByName(item, def.propName);
+  if (!prop) return null;
+  const v = prop.value;
+  switch (def.propType) {
+    case 'number': { const n = parseFloat(v); return Number.isFinite(n) ? n : null; }
+    case 'checkbox': return v ? 1 : 0;
+    case 'date': case 'datetime': { const d = v ? parseLocal(v) : null; return d ? d.getTime() : null; }
+    case 'select': { const i = (def.options || []).indexOf(v); return i >= 0 ? i : null; }
+    case 'file': { const s = v?.name || ''; return s ? s.toLowerCase() : null; }
+    default: { const s = Array.isArray(v) ? v.join(', ') : String(v ?? ''); return s ? s.toLowerCase() : null; }
+  }
+}
+
+function customSortComparator(def) {
+  return (a, b) => {
+    const ka = customSortKey(a, def), kb = customSortKey(b, def);
+    if (ka === null) return kb === null ? 0 : 1;
+    if (kb === null) return -1;
+    return typeof ka === 'string' ? ka.localeCompare(kb) : ka - kb;
+  };
+}
+
+// Rebuilds the "Sort:" dropdown: the 4 built-ins (already in planner.html) plus one option per saved
+// custom sort. Keeps the current selection if it still exists, otherwise falls back to "due date".
+function renderSortOptions() {
+  const sel = $('p-sort');
+  const current = P.sort;
+  sel.querySelectorAll('option[data-custom]').forEach(o => o.remove());
+  for (const s of P.customSorts) {
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.dataset.custom = '1';
+    opt.textContent = 'Sort: ' + s.name;
+    sel.appendChild(opt);
+  }
+  sel.value = [...sel.options].some(o => o.value === current) ? current : 'due';
+  P.sort = sel.value;
+}
+
+// Property names (+ type/choices) seen on existing todos, used to auto-fill the "new custom sort" form
+// so the user doesn't have to retype a choice property's options by hand.
+function distinctPropDefs() {
+  const byName = new Map();
+  for (const it of P.items) {
+    if (it.kind !== 'todo') continue;
+    for (const p of it.props || []) {
+      const key = p.name.trim().toLowerCase();
+      if (key && !byName.has(key)) byName.set(key, { name: p.name, type: p.type, options: p.options });
+    }
+  }
+  return [...byName.values()];
+}
+
+function customSortRowHtml(s) {
+  const label = PROP_TYPES.find(t => t[0] === s.propType)?.[1] || s.propType;
+  return `<div class="p-link"><span class="p-link-name">${esc(s.name)}</span><span class="p-link-where">${esc(s.propName)} · ${esc(label)}</span>
+    <button class="d-icon-btn" data-act="del-sort" data-id="${s.id}" title="Delete this custom sort">×</button></div>`;
+}
+
+function customSortManagerHtml() {
+  const names = distinctPropDefs();
+  return `<div class="p-modal-back" id="p-sort-modal"><div class="p-modal">
+    <div class="p-modal-head"><b>Custom sorts</b><button class="d-icon-btn" data-close>×</button></div>
+    <div id="p-sort-list">${P.customSorts.map(customSortRowHtml).join('') || '<div class="d-empty">No custom sorts yet.</div>'}</div>
+    <div class="p-sec-title">New custom sort</div>
+    <div class="p-addprop">
+      <input type="text" id="p-sort-new-prop" placeholder="Property name on your todos (e.g. Category)" list="p-sort-propnames">
+      <datalist id="p-sort-propnames">${names.map(n => `<option value="${esc(n.name)}">`).join('')}</datalist>
+      <input type="text" id="p-sort-new-name" placeholder="Sort name (shown in the dropdown)">
+      <select id="p-sort-new-type">${PROP_TYPES.filter(([v]) => !(IS_MOBILE && v === 'file')).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+      <input type="text" id="p-sort-new-options" placeholder="Choices in order, comma separated" hidden>
+      <div class="p-addprop-btns"><button class="d-wide d-primary" data-act="save-sort">Save custom sort</button></div>
+    </div>
+  </div></div>`;
+}
+
+function openCustomSortManager() {
+  document.body.insertAdjacentHTML('beforeend', customSortManagerHtml());
+  const back = $('p-sort-modal');
+  const names = distinctPropDefs();
+  const close = () => back.remove();
+
+  // Typing a name that matches an existing property auto-fills its type (and choices, for select props).
+  $('p-sort-new-prop').addEventListener('input', e => {
+    const match = names.find(n => n.name.toLowerCase() === e.target.value.trim().toLowerCase());
+    if (!match) return;
+    $('p-sort-new-type').value = match.type;
+    $('p-sort-new-options').hidden = match.type !== 'select';
+    if (match.type === 'select') $('p-sort-new-options').value = (match.options || []).join(', ');
+    if (!$('p-sort-new-name').value) $('p-sort-new-name').value = match.name;
+  });
+  back.addEventListener('change', e => {
+    if (e.target.id === 'p-sort-new-type') $('p-sort-new-options').hidden = e.target.value !== 'select';
+  });
+
+  back.addEventListener('click', e => {
+    if (e.target === back || e.target.closest('[data-close]')) { close(); return; }
+    const del = e.target.closest('[data-act="del-sort"]');
+    if (del) {
+      const id = del.dataset.id;
+      P.customSorts = P.customSorts.filter(s => s.id !== id);
+      saveCustomSorts();
+      if (P.sort === id) P.sort = 'due';
+      renderSortOptions();
+      renderTodoList();
+      del.closest('.p-link').remove();
+      if (!P.customSorts.length) $('p-sort-list').innerHTML = '<div class="d-empty">No custom sorts yet.</div>';
+      return;
+    }
+    if (e.target.closest('[data-act="save-sort"]')) {
+      const propName = $('p-sort-new-prop').value.trim();
+      if (!propName) { showToast('Enter the property name to sort by', 'err'); return; }
+      const def = { id: designUid(), name: $('p-sort-new-name').value.trim() || propName, propName, propType: $('p-sort-new-type').value };
+      if (def.propType === 'select') def.options = $('p-sort-new-options').value.split(',').map(s => s.trim()).filter(Boolean);
+      P.customSorts.push(def);
+      saveCustomSorts();
+      renderSortOptions();
+      P.sort = def.id;
+      $('p-sort').value = def.id;
+      renderTodoList();
+      showToast('Custom sort saved', 'ok');
+      close();
+    }
+  });
+  back.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  $('p-sort-new-prop').focus();
 }
