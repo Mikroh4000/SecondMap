@@ -3,7 +3,7 @@
 // Relies on designUid() from ../design/design-db.js.
 
 const PLANNER_DB_NAME = 'secondmap-planner';
-const PLANNER_DB_VERSION = 2;
+const PLANNER_DB_VERSION = 3;
 
 // 'items' and 'templates' also hold deletion markers ({ id, deleted: true, updated }) so a delete can sync to
 // other devices (see planner-sync.js); use isLive() to tell them apart. 'conflicts' is the sync conflict history.
@@ -12,7 +12,7 @@ function openPlannerDB() {
     const r = indexedDB.open(PLANNER_DB_NAME, PLANNER_DB_VERSION);
     r.onupgradeneeded = () => {
       const d = r.result;
-      for (const name of ['items', 'templates', 'files', 'conflicts']) if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath: 'id' });
+      for (const name of ['items', 'templates', 'books', 'files', 'conflicts']) if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath: 'id' });
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);

@@ -178,6 +178,11 @@ function wireEvents() {
   if (IS_MOBILE) initMobile();
   renderSortOptions();
   setView('todos');
+  const linkedTodo = new URLSearchParams(location.search).get('todo');
+  if (linkedTodo && P.items.some(item => item.id === linkedTodo && item.kind === 'todo')) {
+    P.filter = 'all';
+    selectObj('item', linkedTodo);
+  }
   renderSyncStatus();
   startSyncTriggers();
   scheduleReminders(1000);

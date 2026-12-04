@@ -1,6 +1,17 @@
 // Toolbar button handlers.
 
 // ─── BUTTONS ─────────────────────────────────────────────────────
+const closeToolbarMenus = () => document.querySelectorAll('.tb-dropdown-menu.open').forEach(menu => menu.classList.remove('open'));
+$('btn-add-menu').addEventListener('click', e => {
+  e.stopPropagation();
+  const menu = $('add-menu');
+  const willOpen = !menu.classList.contains('open');
+  closeToolbarMenus();
+  menu.classList.toggle('open', willOpen);
+});
+$('add-menu').addEventListener('click', closeToolbarMenus);
+document.addEventListener('click', closeToolbarMenus);
+
 $('btn-new-node').addEventListener('click', async () => {
   const cx = canvasWrap.offsetWidth / 2, cy = canvasWrap.offsetHeight / 2;
   const wp = screenToWorld(cx, cy);

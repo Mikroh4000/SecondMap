@@ -37,8 +37,8 @@
   #toolbar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 10px 16px;
+    gap: 4px;
+    padding: 6px 10px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
@@ -59,13 +59,13 @@
 
   .tb-btn {
     display: flex; align-items: center; gap: 6px;
-    padding: 6px 12px;
+    padding: 5px 8px;
     background: transparent;
     border: 1px solid var(--border2);
     border-radius: 6px;
     color: var(--text);
     font-family: var(--font-ui);
-    font-size: 13px;
+    font-size: 12px;
     cursor: pointer;
     transition: all 0.15s;
     white-space: nowrap;
@@ -76,6 +76,7 @@
   .tb-btn.danger:hover { border-color: var(--danger); color: var(--danger); }
 
   .tb-btn svg { width: 14px; height: 14px; flex-shrink: 0; }
+  #btn-redo { margin-left: -3px; }
 
   #mode-indicator {
     margin-left: auto;
@@ -717,6 +718,16 @@
     transition: background 0.1s;
   }
   .tb-dropdown-item:hover { background: var(--surface2); }
+
+  @media (max-width: 1200px) {
+    #current-map-name { display: none; }
+    #btn-design, #btn-planner, #btn-books, #btn-fit, #btn-search {
+      font-size: 0;
+      gap: 0;
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+  }
 
   /* FAVORITE STAR */
   .node-fav-star {

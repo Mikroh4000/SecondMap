@@ -26,9 +26,11 @@ async function saveFileWithDialog(content, defaultName, filterName, extensions) 
 $('btn-export-menu').addEventListener('click', (e) => {
   e.stopPropagation();
   const menu = $('export-menu');
-  menu.classList.toggle('open');
+  const willOpen = !menu.classList.contains('open');
+  closeToolbarMenus();
+  menu.classList.toggle('open', willOpen);
 });
-document.addEventListener('click', () => { $('export-menu').classList.remove('open'); });
+$('export-menu').addEventListener('click', () => closeToolbarMenus());
 $('btn-export-json').addEventListener('click', async () => {
   const data = JSON.stringify({ nodes: state.nodes, edges: state.edges, groups: state.groups }, null, 2);
   const mapName = $('current-map-name').textContent || 'mindgraph';

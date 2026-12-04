@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SecondMap Books</title>
+<link rel="stylesheet" href="design.css">
+<link rel="stylesheet" href="shared-sidebar.css">
+<link rel="stylesheet" href="books.css">
+</head>
+<body>
+
+<div id="d-topbar">
+  <button class="d-btn" id="d-btn-library" title="Mind maps & designs">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2" y1="4" x2="14" y2="4"/><line x1="2" y1="8" x2="14" y2="8"/><line x1="2" y1="12" x2="10" y2="12"/></svg>
+  </button>
+  <a class="d-btn d-back" href="index.html" title="Open the mind map">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3L5 8l5 5"/></svg>
+    Mind map
+  </a>
+  <a class="d-btn d-back" href="design.html">Design</a>
+  <a class="d-btn d-back" href="planner.html">Planner</a>
+  <div class="d-logo">Second<span>Books</span></div>
+  <div class="d-sep"></div>
+  <button class="d-btn d-primary" id="b-new">+ Book</button>
+  <div class="d-spacer"></div>
+  <span id="b-summary"></span>
+</div>
+
+<div id="sidebar-overlay"></div>
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h2>Library</h2>
+    <button class="modal-close" id="sidebar-close-btn">×</button>
+  </div>
+  <div id="sidebar-tabs" data-default-tab="mindmaps">
+    <button class="active" data-tab="mindmaps">Mind maps</button>
+    <button data-tab="designs">Designs</button>
+  </div>
+  <button id="sidebar-new-btn">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="2" x2="8" y2="14"/><line x1="2" y1="8" x2="14" y2="8"/></svg>
+    <span id="sidebar-new-label">New mind map</span>
+  </button>
+  <div id="sidebar-list"></div>
+  <div id="sidebar-footer">Stored locally</div>
+</div>
+
+<main id="b-main">
+  <aside id="b-left">
+    <div class="b-section-title">Reading list</div>
+    <div id="b-filters"></div>
+    <div class="b-section-title">Categories</div>
+    <div id="b-categories"></div>
+  </aside>
+  <section id="b-center">
+    <div id="b-controls">
+      <input id="b-search" type="search" placeholder="Search title, author or category…" autocomplete="off">
+      <select id="b-sort">
+        <option value="updated">Recently updated</option>
+        <option value="title">Title</option>
+        <option value="author">Author</option>
+        <option value="progress">Reading progress</option>
+        <option value="year">Publication year</option>
+      </select>
+    </div>
+    <div id="b-list"></div>
+  </section>
+  <aside id="b-editor"></aside>
+</main>
+
+<div id="d-toast"></div>
+<script src="design/design-db.js"></script>
+<script src="js/maps-lite.js"></script>
+<script src="planner/planner-db.js"></script>
+<script src="books.js"></script>
+<script src="js/library-sidebar.js"></script>
+</body>
+</html>
