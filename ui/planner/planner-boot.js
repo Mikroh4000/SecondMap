@@ -104,7 +104,7 @@ function wireEvents() {
     const title = e.target.value.trim();
     if (e.key !== 'Enter' || !title) return;
     e.target.value = '';
-    createItem('todo', { title }).then(() => $('p-quickadd-input').focus());
+    createItem('todo', { title, draft: false }).then(() => $('p-quickadd-input').focus());
   });
   $('p-search').addEventListener('input', e => { P.query = e.target.value; renderTodoList(); });
   $('p-sort').addEventListener('change', e => { P.sort = e.target.value; renderTodoList(); });
@@ -142,8 +142,20 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    if (e.key === 'n') { e.preventDefault(); $('p-new-todo').click(); }
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+    const modalOpen = !!document.querySelector('.p-modal-back');
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 's' && P.draft) { e.preventDefault(); saveDraft(); return; }
+      // Ctrl+C / Ctrl+V keep their normal text behaviour while typing or when text is selected
+      if (typing || modalOpen || String(getSelection()).trim()) return;
+      if (k === 'c' && copySelectedItem()) e.preventDefault();
+      else if (k === 'v' && P.clipboard) { e.preventDefault(); pasteItem(); }
+      return;
+    }
+    if (e.altKey || typing || modalOpen) return;
+    if (e.key === 'Backspace' && P.sel && P.sel.type === 'item') { e.preventDefault(); removeObj('item', selectedObj()); }
+    else if (e.key === 'n') { e.preventDefault(); $('p-new-todo').click(); }
     else if (e.key === 'e') { e.preventDefault(); $('p-new-event').click(); }
     else if (e.key === 'Escape' && P.sel) selectObj(null);
   });
@@ -159,6 +171,7 @@ function wireEvents() {
   [P.items, P.templates] = await Promise.all([live('items'), live('templates')]);
   P.templates.sort((a, b) => a.created - b.created);
   P.customSorts = loadCustomSorts();
+  importExistingCustomProps();
   if (!IS_MOBILE) await refreshLibrary(); // the phone has no mind maps/designs; links show their stored title
   wireEvents();
   initEditorEvents();

@@ -5,11 +5,31 @@ const LINK_ICON = { map: '🗺', design: '🎨', layer: '▭' };
 let addingCustomProp = false;
 let filePickTarget = null; // { obj, propId } while the hidden <input type=file> is open
 
+// Custom properties the user has created before (name/type/choices), kept locally so they can be added to
+// other todos from the "Custom property…" panel. Standard properties (key != null) are never listed here.
+const CUSTOM_PROPS_KEY = 'secondmap-planner-custom-props-v1';
+function loadCustomPropDefs() {
+  try { return JSON.parse(localStorage.getItem(CUSTOM_PROPS_KEY) || '[]'); } catch { return []; }
+}
+function rememberCustomProp(def) {
+  const defs = loadCustomPropDefs();
+  const n = def.name.trim().toLowerCase();
+  if (defs.some(d => d.name.trim().toLowerCase() === n && d.type === def.type)) return;
+  defs.push({ name: def.name, type: def.type, ...(def.options ? { options: [...def.options] } : {}) });
+  localStorage.setItem(CUSTOM_PROPS_KEY, JSON.stringify(defs));
+}
+function importExistingCustomProps() {
+  for (const o of [...P.items, ...P.templates]) for (const p of o.props || []) {
+    if (!p.key && p.name.trim()) rememberCustomProp({ name: p.name, type: p.type, options: p.options });
+  }
+}
+
 function findProp(obj, pid) { return obj.props.find(p => p.id === pid); }
 
 // ─── creating / selecting ───
 function selectObj(type, id) {
   P.sel = id ? { type, id } : null;
+  if (!P.draft || P.draft.id !== id) P.draft = null; // leaving an unsaved new todo discards it
   addingCustomProp = false;
   renderAll();
   renderEditor();
@@ -26,15 +46,68 @@ function revealItem(item) {
   }
 }
 
-async function createItem(kind, { day = null, template = null, title = '' } = {}) {
+// A new todo/event is a draft: it only appears in the planner (and is stored/synced) once "Save" is pressed.
+// Quick-add passes draft:false because typing a title and pressing Enter is already an explicit save.
+async function createItem(kind, { day = null, template = null, title = '', draft = true } = {}) {
   const item = template ? itemFromTemplate(template, day) : newItem(kind, day);
   if (title) item.title = title;
+  if (draft) P.draft = item;
+  else {
+    P.items.push(item);
+    await plannerPut('items', item);
+    plannerChanged();
+  }
+  revealItem(item);
+  selectObj('item', item.id);
+  if (draft) $('p-right').querySelector('[data-f="title"]')?.focus();
+  return item;
+}
+
+async function saveDraft() {
+  const item = P.draft;
+  if (!item) return;
+  P.draft = null;
+  item.updated = Date.now();
+  P.items.push(item);
+  await plannerPut('items', item);
+  plannerChanged();
+  showToast('Saved', 'ok');
+  renderAll();
+  renderEditor();
+}
+
+function discardDraft() {
+  P.draft = null;
+  P.sel = null;
+  renderAll();
+  renderEditor();
+}
+
+// Duplicate of a todo/event (Ctrl+C / Ctrl+V): fresh ids and creation date; PDF attachments stay with the original.
+async function pasteItem() {
+  const src = P.clipboard;
+  if (!src) return;
+  const item = structuredClone(src);
+  item.id = designUid();
+  item.created = item.updated = Date.now();
+  item.props = src.props.map(p => { const c = cloneProp(p); if (c.type === 'file') c.value = null; return c; });
+  const created = getProp(item, 'created');
+  if (created) created.value = nowLocal();
+  P.draft = null;
   P.items.push(item);
   await plannerPut('items', item);
   plannerChanged();
   revealItem(item);
   selectObj('item', item.id);
-  return item;
+  showToast('Duplicated', 'ok');
+}
+
+function copySelectedItem() {
+  const obj = selectedObj();
+  if (!obj || P.sel.type !== 'item') return false;
+  P.clipboard = structuredClone(obj);
+  showToast('Copied – press Ctrl+V to duplicate', 'ok');
+  return true;
 }
 
 async function createTemplate(kind) {
@@ -64,6 +137,7 @@ function toggleDone(item, done) {
 }
 
 async function removeObj(type, obj) {
+  if (obj === P.draft) { discardDraft(); return; }
   const label = obj.title || obj.name || 'this entry';
   if (!confirm(`Delete "${label}"?`)) return;
   await deleteObj(type, obj);
@@ -82,6 +156,8 @@ function renderEditor() {
   const isEvent = obj.kind === 'event';
   const parts = [];
   if (IS_MOBILE) parts.push('<div class="p-m-bar"><button class="d-btn" data-act="m-back">‹ Back</button></div>');
+  if (obj === P.draft) parts.push(`<div class="p-draft-bar"><span class="p-hint">New ${isEvent ? 'event' : 'todo'} – not saved yet</span>
+    <div class="p-addprop-btns"><button class="d-wide d-primary" data-act="save-draft" title="Save (Ctrl+S)">Save</button><button class="d-wide" data-act="discard-draft">Discard</button></div></div>`);
   if (isTpl) parts.push(`<div class="p-field"><label>Template name</label><input type="text" data-f="name" value="${esc(obj.name)}"></div>`);
   parts.push(`<div class="p-ed-top">
     ${!isTpl && !isEvent ? `<input type="checkbox" class="p-check" data-f="done" ${obj.done ? 'checked' : ''} title="Done">` : ''}
@@ -102,7 +178,7 @@ function renderEditor() {
   parts.push(`<div class="p-sec-title">Links ${IS_MOBILE ? '' : '<button class="d-icon-btn" data-act="add-link" title="Link a mind map or design">+</button>'}</div>`);
   parts.push(obj.links.length ? obj.links.map((l, i) => linkRowHtml(l, i)).join('') : '<div class="d-empty">No linked files.</div>');
   parts.push(`<div class="p-actions">${isTpl ? `<button class="d-wide" data-act="use-tpl">Create ${obj.kind} from template</button>` : '<button class="d-wide" data-act="save-tpl">Save as template</button>'}
-    <button class="d-wide p-danger" data-act="del-obj">Delete ${isTpl ? 'template' : (isEvent ? 'event' : 'todo')}</button></div>`);
+    <button class="d-wide p-danger" data-act="del-obj">${obj === P.draft ? 'Discard' : 'Delete'} ${isTpl ? 'template' : (isEvent ? 'event' : 'todo')}</button></div>`);
   host.innerHTML = parts.join('');
 }
 
@@ -168,8 +244,15 @@ function propRowHtml(p) {
 
 function addPropHtml(obj) {
   if (addingCustomProp) {
+    const onObj = new Set((obj.props || []).map(p => p.name.trim().toLowerCase()));
+    const saved = loadCustomPropDefs().map((d, i) => ({ d, i })).filter(({ d }) => !onObj.has(d.name.trim().toLowerCase()) && !(IS_MOBILE && d.type === 'file'));
+    const list = saved.length ? `<div class="p-hint">Your custom properties – click to add</div>
+      ${saved.map(({ d, i }) => `<div class="p-link" data-act="use-custom" data-i="${i}" title="Add to this ${obj.kind || 'entry'}">
+        <span class="p-link-name">${esc(d.name)}</span><span class="p-link-where">${esc(PROP_TYPES.find(t => t[0] === d.type)?.[1] || d.type)}</span>
+        <button class="d-icon-btn" data-act="forget-custom" data-i="${i}" title="Remove from this list">×</button></div>`).join('')}
+      <div class="p-hint">Or create a new one</div>` : '';
     return `<div class="p-addprop">
-      <input type="text" id="p-new-name" placeholder="Property name">
+      ${list}      <input type="text" id="p-new-name" placeholder="Property name">
       <select id="p-new-type">${PROP_TYPES.filter(([v]) => !(IS_MOBILE && v === 'file')).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
       <input type="text" id="p-new-options" placeholder="Choices, comma separated" hidden>
       <div class="p-addprop-btns"><button class="d-wide" data-act="add-custom">Add</button><button class="d-wide" data-act="cancel-custom">Cancel</button></div>
@@ -393,6 +476,8 @@ function initEditorEvents() {
     if (act === 'agenda-new-event') { createItem('event', { day: P.selDay }); return; }
     if (act === 'agenda-new-todo') { createItem('todo', { day: P.selDay }); return; }
     if (act === 'm-back') { selectObj(null); return; }
+    if (act === 'save-draft') { saveDraft(); return; }
+    if (act === 'discard-draft') { discardDraft(); return; }
     const obj = selectedObj();
     if (!obj) return;
     const pid = el.dataset.pid, i = +el.dataset.i;
@@ -421,7 +506,20 @@ function initEditorEvents() {
         const def = { name, type };
         if (type === 'select') def.options = $('p-new-options').value.split(',').map(s => s.trim()).filter(Boolean);
         obj.props.push(makeProp(def));
+        rememberCustomProp(def);
         addingCustomProp = false; save(); break;
+      }
+      case 'use-custom': {
+        const def = loadCustomPropDefs()[i];
+        if (!def) break;
+        obj.props.push(makeProp(def));
+        addingCustomProp = false; save(); break;
+      }
+      case 'forget-custom': {
+        const defs = loadCustomPropDefs();
+        defs.splice(i, 1);
+        localStorage.setItem(CUSTOM_PROPS_KEY, JSON.stringify(defs));
+        renderEditor(); break;
       }
       case 'cancel-custom': addingCustomProp = false; renderEditor(); break;
       case 'clear-until': obj.repeat.until = ''; save(); break;

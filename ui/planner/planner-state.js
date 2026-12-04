@@ -31,11 +31,14 @@ const P = {
   month: new Date(),      // any date inside the month shown in the calendar
   selDay: ymd(new Date()),
   sel: null,              // { type: 'item' | 'template', id }
+  draft: null,            // a new todo/event that exists only in the editor until "Save" is pressed
+  clipboard: null,        // todo/event copied with Ctrl+C, pasted as a duplicate with Ctrl+V
   lib: { maps: [], designs: [] },
 };
 
 function selectedObj() {
   if (!P.sel) return null;
+  if (P.draft && P.sel.type === 'item' && P.draft.id === P.sel.id) return P.draft;
   return (P.sel.type === 'template' ? P.templates : P.items).find(o => o.id === P.sel.id) || null;
 }
 
@@ -43,6 +46,7 @@ function selectedObj() {
 const pendingSaves = new Map();
 let saveTimer = null;
 function queueSave(type, obj) {
+  if (obj === P.draft) return; // drafts are only stored by saveDraft()
   obj.updated = Date.now();
   pendingSaves.set(type + ':' + obj.id, [type, obj]);
   clearTimeout(saveTimer);
